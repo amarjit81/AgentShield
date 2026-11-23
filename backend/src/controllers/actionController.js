@@ -130,7 +130,11 @@ export async function createAction(request, response) {
   }
 
   const actionRequest = validation.data;
-  const result = await submitActionRequest(actionRequest, request.user.id);
+  const expectedEmailMode = actionRequest.action === 'SEND_EMAIL' ? request.get('X-AgentShield-Email-Mode') : undefined;
+  if (expectedEmailMode !== undefined && !['SIMULATED', 'SMTP'].includes(expectedEmailMode)) {
+    return response.status(400).json({ error: 'INVALID_EMAIL_MODE', message: 'Choose a valid email delivery mode.' });
+  }
+  const result = await submitActionRequest(actionRequest, request.user.id, expectedEmailMode);
   if (result.error) {
     const { httpStatus, ...body } = result;
     return response.status(httpStatus).json(body);

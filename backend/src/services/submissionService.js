@@ -7,7 +7,7 @@ import { lockAgent, agentAccessError } from './agentService.js';
 import { readEmailPolicy, readRefundPolicy, readSandboxPolicy } from './policySettingsService.js';
 import { readEmailDeliveryConfig } from './emailDelivery.js';
 
-export function submitActionRequest(action, userId) {
+export function submitActionRequest(action, userId, expectedEmailMode) {
   return prisma.$transaction(async transaction => {
     // Keep ownership/status stable until the request and its policy are saved.
     const agent = await lockAgent(transaction, action.agentId);
@@ -15,6 +15,9 @@ export function submitActionRequest(action, userId) {
     if (denied) return { httpStatus: 403, ...denied };
 
     const delivery = action.action === 'SEND_EMAIL' ? readEmailDeliveryConfig() : { mode: 'SIMULATED' };
+    if (expectedEmailMode && delivery.mode !== expectedEmailMode) {
+      return { httpStatus: 409, error: 'EMAIL_MODE_CHANGED', message: 'Email delivery mode changed. Review a new draft before submitting.' };
+    }
     const policyResult = action.action === 'SEND_EMAIL' ? evaluateEmailPolicy(action, await readEmailPolicy(transaction))
       : action.action === 'SANDBOX_FILE' ? evaluateSandboxPolicy(action, await readSandboxPolicy(transaction))
       : evaluateRefundPolicy(action.arguments.amount, await readRefundPolicy(transaction));

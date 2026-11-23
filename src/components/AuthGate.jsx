@@ -6,6 +6,8 @@ import { useInterfaceMotion } from './InterfaceMotion';
 
 const evaluationEmail = 'user@agentshield.test';
 const evaluationPassword = 'AgentShieldDemo!2026';
+const flowDuration = '7s';
+const flowFade = '0.42 0 0.58 1';
 
 export default function AuthGate({ children }) {
   const { enabled, reduced, toggle } = useInterfaceMotion();
@@ -74,7 +76,31 @@ export default function AuthGate({ children }) {
     <header className="login-header"><Brand /><span className="eyebrow">A HUMAN SAY IN EVERY AGENT ACTION.</span><a href="#sign-in">Your workspace <span aria-hidden="true">↗</span></a></header>
     <main className="login-layout">
       <section className="login-story" aria-labelledby="brand-headline"><span className="eyebrow">BUILT FOR AGENTS. GUIDED BY YOU.</span><h1 id="brand-headline">Power,<br />with <em>permission.</em><span className="headline-dot">*</span></h1><p>Let your agents do more.<br />Keep the final say.</p>
-        <div className="permission-art" aria-label="Illustration of an agent action passing through a policy boundary"><div className="art-orbit orbit-one"/><div className="art-orbit orbit-two"/><div className="art-core"><span>as.</span></div><span className="art-label label-action">01 / AGENT INTENT</span><span className="art-label label-human">02 / YOUR RULES</span><span className="art-label label-proof">03 / ACCOUNTABLE ACTION</span><span className="art-node node-one">↗</span><span className="art-node node-two">✓</span></div>
+        <div className="permission-art" role="img" aria-label="Your workspace. Your agent makes a request. Your rules decide what happens next.">
+          <div className="art-orbit orbit-one" />
+          <div className="art-orbit orbit-two" />
+          <div className="art-core"><span>Your<br />workspace</span></div>
+          <svg className="art-flow" viewBox="0 0 530 270" aria-hidden="true">
+            <defs>
+              <path id="login-request-path" d="M 20,167 C 2,91 71,22 155,22 C 209,22 239,31 262,49" />
+              <path id="login-decision-path" d="M 257,197 C 286,246 348,268 421,243 C 473,225 508,178 516,124" />
+            </defs>
+            <text className="art-flow-request">
+              <textPath href="#login-request-path" startOffset="21%">
+                Your agent makes a request.
+                {enabled && !reduced && <animate attributeName="startOffset" from="1%" to="28%" dur={flowDuration} repeatCount="indefinite" />}
+              </textPath>
+              {enabled && !reduced && <animate attributeName="opacity" values="0;1;1;0;0" keyTimes="0;0.09;0.32;0.57;1" calcMode="spline" keySplines={Array(4).fill(flowFade).join(';')} dur={flowDuration} repeatCount="indefinite" />}
+            </text>
+            <text className="art-flow-decision">
+              <textPath href="#login-decision-path" startOffset="8%">
+                Your rules decide what happens next.
+                {enabled && !reduced && <animate attributeName="startOffset" from="0%" to="14%" dur={flowDuration} repeatCount="indefinite" />}
+              </textPath>
+              {enabled && !reduced && <animate attributeName="opacity" values="0;0;1;1;0" keyTimes="0;0.32;0.57;0.89;1" calcMode="spline" keySplines={Array(4).fill(flowFade).join(';')} dur={flowDuration} repeatCount="indefinite" />}
+            </text>
+          </svg>
+        </div>
         <div className="story-footnote"><span>REFUNDS / EMAIL / SANDBOX FILES</span>{!reduced && <button type="button" className="orbit-toggle" onClick={toggle}>{enabled ? 'Pause animation' : 'Play animation'}</button>}</div>
       </section>
       <section className="login-form-area" id="sign-in" aria-labelledby="login-title"><Paper className="login-panel" elevation={0}>

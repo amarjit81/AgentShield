@@ -6,6 +6,9 @@
   "scripts": {
     "dev": "node scripts/demo-supervisor.js",
     "frontend:dev": "vite",
+    "preview:local": "node scripts/ui-preview.js",
+    "preview:start": "powershell.exe -NoProfile -File scripts/start-ui-preview.ps1",
+    "agent:demo": "node scripts/scripted-agent.js --demo",
     "demo:dev": "node scripts/demo-supervisor.js",
     "build": "vite build",
     "preview": "vite preview"

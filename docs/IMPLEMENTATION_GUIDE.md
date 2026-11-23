@@ -407,6 +407,8 @@ or a denial if the current grant/configuration changed. Approval remains saved
 even if dispatch fails. The durable reservation prevents a second send from the
 User window. Policy-allowed SMTP requests still use the explicit dashboard send
 button. Simulation keeps its previous auto-execution behavior.
+The frontend accepts an immediate EXECUTED review response only for a matching
+approval request with an SMTP acceptance receipt, then shows the acceptance notice.
 ExecutionReceipt distinguishes simulated, accepted, and uncertain outcomes without
 claiming that SMTP acceptance proves delivery. Bodies and test messages are still
 stored in requests/reviews/receipts, so use demonstration content.
@@ -904,11 +906,110 @@ JSON parser errors occur before route authentication and retain INVALID_JSON (40
 
 ## 10. Frontend behavior
 
+### 2026-11-18 Agent Chat for the User dashboard
+
+The User dashboard links to `#/agent-chat`. The chat loads on demand and uses
+the same account session as the domain forms. Opening its route as Manager or
+Admin shows the regular chooser. Managers continue to review real saved
+requests in the Refunds or Email workspace.
+
+`src/services/orderAgent.js` is the browser's scripted agent. It understands a
+small set of phrases for two tasks, such as “Process the refund for order 1042”
+and “Notify the customer about delayed order 1042.” It takes the amount,
+recipient, and shipping delay from fictional order records. It rejects unknown
+orders, ineligible refunds, and delay notices without a recorded delay. The
+User can also choose an order from the sidebar. The script runs in the browser
+with JavaScript and uses no LLM, API key, or external order system.
+
+For an amount-based refund, type “Refund 9000” or “Hey, can you make a
+refund of 9000 for the latest order?” The script takes the amount attached to
+the refund wording and uses the same demo customer (`Customer-123`) as the
+manual refund form. Trailing order or item wording is context. An order-first
+prompt such as “refund order #98765 for ₹7,500” also uses the explicit amount.
+Without an amount, “refund order 1042” looks up the sample order. A bare
+number after “refund” is now treated as an amount. Positive INR values accept
+up to two decimal places and correctly grouped commas. The parser refuses
+invalid or alternative amounts in the amount field and common negative
+instructions, then the User confirms the proposal. The active refund policy
+decides whether the exact amount is allowed, blocked, or held for review.
+
+`src/components/AgentChat.jsx` previews the proposal before the User confirms.
+On confirmation it picks an owned, active agent with the appropriate grant
+and calls the same submission API as a manual form. Type “Send a mail to
+casey@example.test” to prepare a draft for one email address. The draft starts
+with editable test text. Both the subject and message must contain text,
+and the message must fit the existing 8,000-byte limit. Order delay notices
+continue to use the fictional order recipient and template and require
+simulation mode. Address-based drafts show the configured mode and sender.
+The optional `X-AgentShield-Email-Mode` header binds that choice to submission.
+The server returns `409 EMAIL_MODE_CHANGED` before saving when the mode
+differs. In SMTP mode Manager approval sends the email when review is
+required. An automatically allowed real email waits for **Send real email**.
+The chat reports acceptance only after the saved SMTP receipt confirms it.
+If the delivery settings request fails or reports unavailable, the open draft
+rechecks every three seconds. The draft keeps its edits and submission stays
+disabled until the server confirms a mode. Leaving the draft cancels the retry.
+
+Agent Chat also accepts “Create file workspace/notes.txt,” “Read notes.txt,”
+“Change file workspace/notes.txt,” and “Delete file workspace/notes.txt.”
+`src/services/sandboxChat.js` maps those verbs and common variants to the
+existing sandbox operations. It accepts a lowercase filename as shorthand
+for `workspace/` or a logical path inside that workspace. Absolute paths,
+hidden files, and parent-directory segments are refused before submission.
+Create and change proposals include an editable plain-text field with the
+existing 8,000-byte limit. The current policy can impose a smaller limit.
+Delete proposals identify the file before confirmation.
+
+The chat uses an active, owned agent with a sandbox grant. The server
+decides whether the operation is allowed, blocked, or needs review. The
+Manager uses the same Sandbox Files queue and current-content preview.
+The server performs the approved operation on the demo workspace. A read
+shows the returned text in chat. A reserved operation stays in progress
+until a saved result arrives. The chat never retries a file operation
+automatically. Sandbox requests use the server's non-SMTP mode label, but
+their receipts identify actual file work separately from simulated email
+and refunds. A restored authorized file request uses **Run file operation**.
+
+The conversation polls a pending request every three seconds and reports saved
+policy, review, and execution outcomes. For an approved SMTP request, polling
+continues while the manager-side dispatch starts and until its saved result
+arrives. Chat never dispatches that SMTP request a second time. If the server
+rejects a draft because the delivery mode changed, chat reloads the mode,
+preserves the draft edits, and asks the user to review and submit again.
+The workspace progress bar marks Executed when the saved status is EXECUTED.
+An allowed or approved simulation can
+execute once from the same open chat using the saved action fields. The API's
+policy, ownership, approval, and replay checks remain authoritative. A block or
+rejection ends the task. The chat only says a simulation completed after reading
+the saved receipt. Network errors on writes are surfaced without automatically
+repeating the write. The API wrapper exposes HTTP status to distinguish a
+known client error from an uncertain response.
+
+Agent Chat follows one request at a time. Per-user session storage keeps the
+request ID and execution-attempt flag across a same-tab refresh. On return,
+the chat reads the saved status. Use **Complete simulation** for a restored
+approved or allowed request that the chat has not tried to execute. The
+conversation text is page-local. **Open saved request** goes to the existing
+domain view with the record, receipt, and audit trail. The waiting poll stops
+when the page is left. The regular User forms and terminal-based sandbox demo
+remain available.
+
 ### 2026-11-18 login and domain artwork finishing pass
 
 The two login rings and center mark share the same center in CSS. Translation
 sets that center and rotation works independently, so the rings stay aligned
-throughout the 11-second loop. Each ring uses a 2-pixel lavender outline.
+throughout the seven-second loop. Each ring uses a 2-pixel lavender outline.
+The login illustration centers “Your workspace” in 30-pixel italic Georgia
+inside the lavender oval. Two SVG
+text paths carry an incoming request sentence and an outgoing policy sentence.
+The curved sentences use bold, high-contrast text. The paths leave room
+for the larger letters as they glide continuously through a seven-second
+cycle. The first sentence fades out while the second fades in, and each
+sentence resets position while hidden. The rings turn at slightly different
+points in the same cycle. The existing
+animation control and system reduced-motion preference switch the sentences
+to static positions. The illustration keeps its existing compact-screen
+visibility, and assistive technology gets the full wording as one label.
 The three domain card drawings use
 60-pixel frames on desktop and 50-pixel frames on phones, with darker lavender,
 thicker outlines, and full opacity once drawn. Card hover movement follows the
@@ -1337,6 +1438,105 @@ This command supports the documented local Prisma database, not arbitrary remote
 PostgreSQL installations. Backend `npm run dev` and root `npm run frontend:dev` still run
 in their own terminals after the database is ready.
 
+### Isolated UI review when the original local database cannot start
+
+The first preview used an in-memory database and separate terminal-managed Vite
+and API processes. That API disappeared while Vite remained alive, causing the
+repeated generic login-service error. The following replaces that temporary setup.
+The older named `agentshield` database still fails during PGlite startup; its files
+were preserved and have not been repaired or reset.
+
+Use `npm run preview:start` on Windows. It runs `scripts/start-ui-preview.ps1`,
+which launches one hidden Node manager independently of the chat terminal and writes
+stdout/stderr to ignored `tmp/ui-preview.stdout.log` and `tmp/ui-preview.stderr.log`.
+Running it again detects the same workspace manager rather than creating a second
+copy. Wait for `ALL SERVICES READY` in stdout before opening the page. The launcher
+prints the manager PID for diagnostics. This is not a Windows service or a boot task:
+after restarting Windows, run the command again. Alternatively `npm run preview:local`
+runs the same manager in your terminal; keep that terminal open.
+
+`scripts/ui-preview.js` starts and owns `ui-preview-api.js` as an IPC child and
+starts Vite on **127.0.0.1:5174 only after the worker reports ready**. It proxies
+API traffic explicitly to **127.0.0.1:3000**, avoiding ambiguous localhost IPv4/IPv6
+bindings. Its local-only proxy error handler returns HTTP 503 JSON explaining that
+the service is restarting. AuthGate's existing five-second restoration retry can
+then recover rather than treating an outage as a bad session.
+
+The worker locates cached Prisma dev tooling and starts a separate persistent named
+database, `agentshield-ui-review-persistent`, on ports 51413–51416. It takes the
+generated connection string and adds `sslmode=disable` and `connection_limit=1`.
+DATABASE_URL is overridden only for this worker and migration child, not `.env` or
+production. Existing migrations run with `prisma migrate deploy`; `setupDemo`
+creates missing review accounts/agents and refuses conflicting accounts. Existing
+preview requests remain. Both account passwords are `AgentShieldDemo!2026`: User
+`user@agentshield.test`, Manager `manager@agentshield.test`. These are local demo
+credentials only. This database does not contain the earlier disposable preview's
+records or the original database's records.
+
+The worker stores its generated session secret in ignored
+`tmp/ui-preview-session-secret` so sessions remain valid on restart. It forces
+development cookie behavior and APP_ORIGIN
+`http://127.0.0.1:5174`, and binds the real Express app to 127.0.0.1:3000. Open
+exactly `http://127.0.0.1:5174/`. Sandbox operations still use the existing real
+local demo workspace. The worker reads only the email settings from ignored
+`backend/.env` at startup, defaults to SIMULATED if no mode is set, and uses
+the configured sender in SMTP mode. `npm --prefix backend run email:verify`
+checks the SMTP connection and login without sending a message.
+
+Every ten seconds the worker queries `SELECT 1` and reports health over IPC. The
+manager restarts only its owned worker after exit or an unhealthy report; a
+90-second missing-health watchdog also handles a stuck worker/startup. Failed
+restarts back off from two seconds to a maximum of 30 seconds. A hard crash can
+leave a temporary Prisma lock: retries wait for its expiry instead of deleting
+locks or stored data. Vite stays alive during recovery. SIGINT/SIGTERM on the
+foreground manager requests worker shutdown over IPC, disconnects Prisma, closes
+the database and Vite, with an eight-second worker termination fallback.
+Missing tooling, occupied ports or migration/seed conflicts are logged; no other
+database/process is reset. This adds no dependencies, schemas or production routes.
+
+### Scripted workspace agent (optional local demo)
+
+See [SCRIPTED_AGENT_DEMO.md](SCRIPTED_AGENT_DEMO.md) for the presentation steps.
+With the preview running, `npm run agent:demo` starts an additional scripted client;
+the User and Manager browser interfaces are not replaced. This deterministic
+automation has no LLM. It uses the preview's public User account and Demo-Sandbox
+registry entry; it is not a new machine-authentication or agent-registration API.
+
+`scripts/agent-client.js` exports `localOrigin` (loopback HTTP origin validation)
+and `createAgentClient` (login/agents/actions/audit/logout). It keeps the session
+cookie and CSRF token in memory, sends the dashboard client/Origin headers, rejects
+redirects, and gives each fetch ten seconds. Passwords, cookies and tokens are not
+printed or saved. An optional cancellation signal aborts ordinary requests, while
+logout gets its own timeout so graceful cancellation can still revoke the session.
+Credentials are never sent to a remote URL by this runner.
+
+`scripts/scripted-agent.js` exports `finishRequest` and `runMaintenance`.
+`finishRequest` reads saved sandbox status, waits in two-second intervals for a
+pending review, stops on BLOCKED/REJECTED/FAILED, and calls execute only for
+AUTHORIZED/APPROVED with the original saved fields. EXECUTED returns its existing
+receipt instead of replaying. The wait defaults to five minutes and is bounded;
+timeouts print the saved UUID for `--resume`, not a new submission. Uncertain writes
+are never retried. `runMaintenance` creates a unique summary file through WRITE,
+reads it through READ, proposes CHANGE, then verifies the approved replacement with
+another READ. Successful steps print the first audit page's event names. No fs or
+database access exists in either runner module.
+
+The CLI requires a USER account with an active owned SANDBOX_FILE agent. `--demo`
+uses public local preview credentials; custom account passwords come through stdin,
+not arguments. `--agent`, `--email`, `--url`, `--timeout-seconds` (1–1800) and
+`--resume` are validated. Resuming processes only the saved operation, not a full
+remaining workflow. `--scenario blocked` submits a protected-path READ proposal,
+expects BLOCK, and never executes even if policy unexpectedly allows it. Custom
+policies may make any step require review or stop; the script does not override
+them. Ctrl+C/SIGTERM cancels polling and attempts logout without deleting requests.
+Use the project's supported modern Node runtime (verified with Node 24).
+
+`scripts/scripted-agent.test.js` uses Node's built-in test runner and fake clients
+to exercise stop/timeout/execution rules without touching a database:
+`node --test scripts/scripted-agent.test.js`. Real API/browser checks are recorded
+in section 12. Tests against preview used unique ignored sandbox files; no cleanup
+or deletion of user files was performed.
+
 Tests: npm test inside backend, with DATABASE_URL pointing to a migrated,
 ISOLATED TEST DATABASE. Set AGENTSHIELD_TEST_DATABASE=1 only for that disposable
 database; the suite refuses to run without this explicit marker. Vitest generates
@@ -1352,6 +1552,95 @@ database suites cannot delete each other's fixtures. CLI checks release the pare
 Prisma connection before launching separate registration processes.
 
 ## 12. Verification record
+
+2026-11-20 login illustration:
+
+- The frontend build passed. Chromium verified moving text, pause and play,
+  system reduced motion, and a 390-pixel login layout without horizontal
+  overflow. This visual check used a mocked signed-out session.
+- After increasing the type size and animation speed, Chromium checked that
+  both sentences fit at representative points in the seven-second loop.
+- After smoothing the crossfade and staggering the rings, the frontend build
+  and Chromium motion, pause/play, and reduced-motion checks passed again.
+
+2026-11-20 regression audit:
+
+- The frontend build and 19 scripted agent tests passed. Chromium confirmed
+  draft recovery after a delivery-mode change and continued polling after
+  SMTP approval using mocked responses. No email was sent.
+- All 40 email and sandbox backend tests passed on a disposable database.
+  The full backend run also exposed CLI timeouts and Prisma engine errors in
+  the agent registration and permissions suites. Those cases remain unverified
+  in the local test environment.
+
+- SMTP review response follow-up: mocked client checks accepted a matching
+  approved SMTP receipt and normal approve/reject responses, and refused a
+  mismatched ID or unconfirmed delivery. The frontend build passed. No email sent.
+
+- Email draft recovery: Chromium simulated a delivery-settings HTTP 503,
+  preserved the edited subject, and showed Real email after retrying against
+  the local API. No email was sent.
+
+2026-11-20 real email from Agent Chat:
+
+- Frontend build and ten service tests passed. SMTP connection, TLS and
+  authentication verified. Chromium confirmed the Real email draft and
+  the live API rejected mismatched delivery mode with HTTP 409. No message
+  was sent during verification.
+
+2026-11-20 Agent Chat email and sandbox verification:
+
+- The frontend build and ten service tests passed, including accepted sandbox
+  commands, invalid paths, and receipt-based completion messages.
+- Local Chromium created a unique demo file, approved a change after the
+  Manager preview, rejected a delete, read back the changed content, and
+  verified that the default policy blocked a protected-path read. It then
+  approved deletion of the disposable demo file. The test counted execution
+  calls and checked the mobile layout.
+- A separate simulated email test verified an editable draft, the saved
+  recipient and message, Manager approval and the completion reply.
+
+- Custom email draft follow-up: eight parser/service tests and the frontend
+  build passed. Local Chromium prepared a draft from casual wording, edited
+  both fields, and verified the saved recipient and message, Manager approval
+  through the API, and the simulated completion reply. No email was delivered.
+
+- Flexible refund wording: seven tests and the frontend build passed. Local
+  Chromium sent the exact casual ₹9,000 prompt, checked the saved INR amount
+  and pending status, approved the request through the Manager API, and saw
+  the completed simulation in chat.
+
+- Custom refund command follow-up: seven parser/service tests and the frontend
+  build passed. Local Chromium submitted “Process a refund of 8000” and checked
+  the saved INR 8,000 request, Manager approval through the API, and the completed
+  simulation reply.
+
+2026-11-18 Agent Chat local verification:
+
+- `npm run build` passed and emitted a separate Agent Chat JavaScript chunk.
+  The existing main bundle size warning remains. Git whitespace check passed.
+- `node --test src/services/orderAgent.test.js` passed five checks for order
+  lookup, command validation, message drafting, active agent grants, and
+  separating approval from execution and simulated email from real SMTP.
+- Chromium used the real local User and Manager accounts to verify role
+  visibility, proposal without writes, allowed/blocked refunds, approval and
+  rejection, pending status after reload, real Manager review of a simulated
+  delay notice, the saved-request link, and mobile layout. The checks counted
+  POSTs to verify no submit before confirmation and no execution after denial.
+
+2026-11-18 production UI release:
+
+- GitHub branch `codex/brand-redesign` carries UI commit `ca185ff`. Its Git
+  preview built successfully and served the new landing page. The preview API
+  reported a missing or invalid JWT signing secret.
+- A clean archive of the same commit built with production settings as
+  `dpl_7KGgFLY72YwVbvrfeiafrEgerEGE`. Staged checks confirmed the redesigned
+  page and the expected unauthenticated API response before promotion.
+- Vercel confirmed the existing `agentshield-demo.vercel.app` domain points to
+  the new deployment. Chromium verified the public page, evaluation login,
+  all three User domain pages, Back controls, and logout. The scoped Vercel
+  scan returned no error or fatal logs. The prior deployment
+  `dpl_7hyt97q1Z9kg4qUkLQLRaUFx3eM3` is the rollback target.
 
 - Login ring follow-up: `npm run build` passed. Local Chromium confirmed
   2-pixel outlines, an 11-second cycle, shared centers at desktop and tablet
@@ -1378,6 +1667,29 @@ Prisma connection before launching separate registration processes.
 - Reviewed React component boundaries, stable request keys, mounted policy forms,
   and keyboard-accessible native disclosures. Browser verification used the
   local preview with simulated email. No production deployment was performed.
+
+2026-11-18 dedicated domain UI and scripted agent verification:
+
+- Browser checks passed for both User and Manager: chooser has no action form,
+  all three domain destinations open, Back returns home, browser Back works,
+  direct-route reload works, and a User refund draft survives in-session navigation.
+  Phone width 390px showed no horizontal overflow; OS reduced motion omitted the
+  entrance overlay. No browser page exceptions occurred. Screenshots are under
+  ignored `tmp/*-domain-home.png` and `tmp/*-domain-mobile.png`.
+- Production build passed with 1,369 modules; JS about 679 kB (216 kB gzip). The
+  known bundle warning remains. No additional UI dependencies were added this turn.
+- `node --test scripts/scripted-agent.test.js`: 9/9 tests passed, covering local
+  origin restriction, blocked/rejected/failed states, timeout without execution,
+  exact saved execution payload, no retry after uncertain execution, returning an
+  existing receipt instead of replay, and stopping subsequent steps after a block.
+- Real local runner + Chromium Manager UI passed WRITE -> READ -> pending CHANGE ->
+  file preview/Approve -> executed CHANGE -> READ verification, including saved
+  audit events. A separate run rejected CHANGE and the runner stopped with no CHANGE
+  execution or final read. Real unique files were created under the existing ignored
+  `backend/demo-workspace/agent-runs/` only. They remain as local demo artifacts.
+- The protected-path scenario returned BLOCK and made no execute call. All checks
+  used the isolated local preview, not production. Full backend tests were not run
+  against its non-disposable database. `git diff --check` passed.
 
 2026-11-18 dashboard motion verification:
 
@@ -1406,6 +1718,60 @@ Prisma connection before launching separate registration processes.
   claim of a clean security audit is made; remediation remains separate work.
 - Preview at `http://127.0.0.1:5174/` remains the review target. Nothing was deployed
   or promoted to production, and the submitted production URL was untouched.
+
+2026-11-18 managed preview recovery verification:
+
+- Read-only Windows inspection found only Vite listening on 5174; API port 3000
+  and preview database port 51414 were absent. The earlier one-off tool process
+  therefore did not provide durable availability after handoff.
+- Started the new manager as an independent hidden Windows process. All ten
+  migrations applied to the new persistent preview database. The manager reported
+  `ALL SERVICES READY`; both User and Manager browser logins passed, as did an
+  INR 8,000 refund submission and saved Manager approval, with no page exceptions.
+- Saved the User browser state, deliberately terminated only the verified owned
+  API/database worker, and observed automatic retry. Prisma initially reported
+  already-running/held-lock errors; retry recovered after lock expiry without
+  deleting any lock/data files. Migrations then reported none pending.
+- Reopened Chromium with the same saved browser state: User session restored and
+  the same APPROVED refund loaded. This proves data/session persistence through the
+  tested worker crash. It does not imply recovery from disk corruption or Windows
+  reboot without relaunching the manager.
+- `node --check` passed for manager and worker. Production and `.env` remain
+  untouched. Full backend tests were not run against this non-disposable database.
+
+2026-11-18 local login recovery and live UI review:
+
+- Original stateful database startup failed with `Aborted()` using both cached
+  launcher versions. No original database directory or records were deleted.
+- Fresh isolated database started; all ten existing migrations applied and the
+  existing demo seed created User/Manager accounts and six agents.
+- Chromium opened the real Vite preview at `http://127.0.0.1:5174/`, authenticated
+  through the User evaluation button, and submitted an INR 8,000 refund. The UI
+  loaded its saved PENDING_APPROVAL record from the local backend/database.
+- A separate browser context signed in as Manager, selected a real pending refund
+  from the queue, approved it, and displayed the saved APPROVED status. Both role
+  logins and the request/queue/review/database response flow passed without mocked
+  API responses or browser exceptions. Screenshots: ignored `tmp/user-live.png`
+  and `tmp/manager-live.png`. This check did not execute a refund, send SMTP email
+  or perform a sandbox file operation. Full backend tests were not rerun.
+- Production, production credentials, the submitted URL and `.env` files were not
+  changed. The isolated preview must remain running for the user's review.
+
+2026-11-18 local UI redesign verification:
+
+- `npm run build` passed (936 modules). Vite reports a roughly 501 kB JavaScript
+  chunk warning; this is not a failed build and bundle splitting remains future work.
+- Local Chromium/Playwright checks rendered login and USER/MANAGER layouts at
+  1440px desktop and 390px phone widths, clicked the evaluation login and all three
+  USER domain buttons, and captured screenshots under ignored `tmp/`.
+- No browser page exceptions or horizontal page overflow occurred in those checks.
+  API responses were intercepted fixtures; this is presentation verification, not
+  proof of live database, SMTP, sandbox writes or approval integration.
+- React review checked unchanged effect cleanup, controlled form inputs, role
+  gates, safe text rendering and keyboard-accessible domain controls. No new
+  fetching effects or API mutations were introduced by the redesign.
+- Production deployment and the submitted URL were not modified. Live two-account
+  workflow testing is still required before approving a production promotion.
 
 2026-11-12 evaluation login presentation verification:
 
@@ -2111,6 +2477,73 @@ architecture. Later approved architecture decisions must be recorded separately.
 
 ## 18. Implementation history
 
+### 2026-11-20 — Added flowing text to the login illustration
+
+- Replaced the center monogram with “Your workspace” and animated the request
+  and policy sentences along curved paths using the existing motion control.
+- Enlarged and darkened the illustration text and shortened the ring and
+  sentence loops from 11 seconds to seven.
+- Restored the original center title and oval styling, keeping the larger
+  type on the curved sentences.
+- Smoothed the sentence movement and crossfade, and staggered the ring turns.
+
+### 2026-11-20 — Corrected email review and delivery status during the audit
+
+- Kept chat polling through SMTP approval, refreshed stale draft delivery
+  settings without losing edits, and tied the workspace execution step to the
+  saved execution status.
+- Updated the email and sandbox integration tests to assert the saved policy
+  fields `externalAction` and `allowedPaths`.
+
+### 2026-11-20 — Fixed the Manager SMTP approval banner
+
+- Handled the immediate execution response from SMTP approval so a successful
+  send no longer displays an unexpected-response error.
+
+### 2026-11-20 — Recovered email drafts after temporary API outages
+
+- Retried delivery settings in place and labeled the mode as unknown until
+  it was confirmed.
+
+### 2026-11-20 — Enabled SMTP drafts and receipts in Agent Chat
+
+- Reused the configured local SMTP sender and existing Manager approval
+  dispatch, with explicit send for automatically allowed real emails.
+- Added the server-side mode check and verified the local SMTP connection.
+
+### 2026-11-20 — Connected sandbox file requests to Agent Chat
+
+- Added sandbox commands, editable file proposals and saved read results.
+  Reused agent grants, policy evaluation, Manager review and execution receipts.
+- Verified the existing simulated email draft flow alongside sandbox review.
+
+### 2026-11-18 — Added editable email drafts to Agent Chat
+
+- Accepted a conversational email command with one address, surfaced editable
+  subject and message fields, and reused simulated delivery policy and review.
+
+### 2026-11-18 — Accepted casual refund requests in Agent Chat
+
+- Extracted explicit INR amounts from casual refund phrasing while keeping
+  sample-order lookup, confirmation, and the existing policy decision flow.
+
+### 2026-11-18 — Added amount-based refunds to Agent Chat
+
+- Added the “refund of” command and its input hint. Kept order lookup and the
+  existing Manager review, refund policy, and execution flow.
+
+### 2026-11-18 — Added the scripted Agent Chat locally
+
+- Added User-only navigation, a conversation panel, sample orders and request
+  proposals for refunds and simulated delay notices.
+- Reused the action APIs and the Manager queue for live status and receipt
+  updates. Added same-tab tracking, parser tests and browser verification.
+
+### 2026-11-18 — Released the approved UI on the existing domain
+
+- Pushed the UI-only commit to GitHub and promoted its verified Vercel build
+  on the existing project. The agent chat was outside this release.
+
 ### 2026-11-18 — Adjusted login ring weight and speed
 
 - Increased the ring outlines from 1 to 2 pixels and shortened the rotation
@@ -2130,9 +2563,17 @@ architecture. Later approved architecture decisions must be recorded separately.
 - Verified the production build and local browser workflows, including live
   sandbox approval and rejection. Existing request and backend logic was reused.
 
-### 2026-11-18 — Added dedicated domain workspaces
+### 2026-11-18 — Dedicated domain workspaces and a scripted agent
 
-- Added domain routes, Back controls, and distinct receipt, envelope, and folder entrances.
+- Added useWorkspaceNavigation/DomainEntrance, dedicated hash-routed domain pages,
+  Back controls, a premium receipt glyph and receipt/envelope/folder transitions.
+  Both User and Manager dashboards remain. No new production deployment occurred.
+- Added `scripts/agent-client.js`, `scripts/scripted-agent.js`, behavior tests,
+  `npm run agent:demo` and `docs/SCRIPTED_AGENT_DEMO.md`. The local runner uses the
+  existing API/session/CSRF flow, does real sandbox work only through AgentShield,
+  and pauses for Manager review. No LLM, new backend API, schema or dependency.
+- Verified both role navigation and live agent approval/rejection/block flows.
+  The new usage/limitations are described in the scripted-agent guide and below.
 
 ### 2026-11-18 — Added restrained dashboard motion and domain artwork
 
@@ -2144,6 +2585,25 @@ architecture. Later approved architecture decisions must be recorded separately.
 - Verified real two-role submission/approval, rapid switching without writes,
   keyboard access, preference changes and responsive layouts. Build, bundle cost,
   audit findings and browser checks are recorded in section 12. Local review only.
+
+### 2026-11-18 — Managed persistent preview and crash recovery
+
+- Split the local preview into a Vite/worker manager (`scripts/ui-preview.js`) and
+  database/API worker (`scripts/ui-preview-api.js`). Added database health reports,
+  owned-worker restart/backoff, explicit loopback proxy, and local 503 JSON errors.
+- Added the hidden independent Windows launcher (`scripts/start-ui-preview.ps1`)
+  and `npm run preview:start`. The preview now uses a new persistent database and
+  an ignored stable session secret. Existing app logic/production are unchanged.
+- Verified live two-role login/submission/approval, deliberately killed the owned
+  worker, and verified automatic recovery with the same session and saved record.
+
+### 2026-11-18 — Unblocked local login for UI review
+
+- Added `scripts/ui-preview.js` and root `npm run preview:local` to start a fresh
+  in-memory local database, run existing migrations/seed and host the existing API
+  with preview-only environment settings. Original local database remains intact.
+- Verified real User/Manager logins and saved refund submission/manager approval
+  through the local frontend, API and database. No production deployment occurred.
 
 ### 2026-11-18 — Added a local AgentShield visual redesign
 

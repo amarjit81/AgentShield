@@ -46,7 +46,7 @@ describe('Sandbox API flow', () => {
     const executed = await post(`/api/actions/${id}/execute`, body).expect(200);
     expect(executed.body.execution.result).toMatchObject({ tool: 'SANDBOX_FILE', simulated: false, filesystemAccessed: true, target: body.target, operation });
     if (operation === 'READ') expect(executed.body.execution.result.content).toBe('  Demo\n<script>text</script>  ');
-    expect((await get(`/api/actions/${id}`)).body.policyDecision.policy.allowedRoot).toBe('workspace/');
+    expect((await get(`/api/actions/${id}`)).body.policyDecision.policy.allowedPaths).toEqual(['workspace/']);
     expect((await get(`/api/actions/${id}/audit`)).body.events.map(event => event.event)).toEqual(['REQUEST_RECEIVED', 'POLICY_EVALUATED', 'SANDBOX_FILE_RESERVED', 'SANDBOX_FILE_EXECUTED']);
   });
 

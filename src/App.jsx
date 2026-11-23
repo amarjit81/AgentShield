@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Alert, Box, Button, Chip, CssBaseline, Paper, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography } from '@mui/material';
 import { ThemeProvider } from '@mui/material/styles';
 import theme from './theme';
@@ -21,6 +21,7 @@ import ActionDetails from './components/ActionDetails';
 import ExecutionReceipt from './components/ExecutionReceipt';
 import DomainSelector, { domains } from './components/DomainSelector';
 
+const AgentChat = lazy(() => import('./components/AgentChat'));
 const money = value => `Rs. ${new Intl.NumberFormat('en-IN').format(value)}`;
 const storageKey = 'agentshield-request-id';
 function savedId(userId) { try { return localStorage.getItem(`${storageKey}:${userId}`) || ''; } catch { return ''; } }
@@ -46,8 +47,10 @@ export default function App() {
 function Dashboard({ user, onLogout }) {
   const { enabled: motionEnabled, preference: motionPreference, reduced, toggle: toggleMotion } = useInterfaceMotion();
   const isReviewer = ['MANAGER', 'ADMIN'].includes(user.role);
+  const canUseChat = user.role === 'USER';
   const [queueVersion, setQueueVersion] = useState(0);
   const [policyBusy, setPolicyBusy] = useState(false);
+  const [chatBusy, setChatBusy] = useState(false);
   const [amount, setAmount] = useState('8000');
   const [actionType, setActionType] = useState(() => readWorkspace() || 'REFUND');
   const [sandbox, setSandbox] = useState({ operation: 'WRITE', path: 'workspace/notes.txt', content: 'Sandbox demonstration.' });
@@ -67,7 +70,7 @@ function Dashboard({ user, onLogout }) {
   const [filePreviewError, setFilePreviewError] = useState('');
   const selectedId = useRef(requestId);
   const working = useRef(false);
-  const { page, navigate } = useWorkspaceNavigation(busy || policyBusy, changeDomain);
+  const { page, navigate } = useWorkspaceNavigation(busy || policyBusy || chatBusy, changeDomain, canUseChat);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -119,7 +122,8 @@ function Dashboard({ user, onLogout }) {
     if (selectedId.current === id && !signal?.aborted && !(signal && working.current)) {
       setRecord(action);
       setActionType(action.action);
-      if (page && page !== action.action) navigate(action.action, { replace: true, notify: false });
+      const route = readWorkspace();
+      if (route && route !== action.action) navigate(action.action, { replace: true, notify: false });
       setAudit(events);
       setSyncError('');
     }
@@ -233,10 +237,17 @@ function Dashboard({ user, onLogout }) {
     <Box component="main" className="dashboard" sx={{ maxWidth: 1320, mx: 'auto', p: { xs: 2, md: 4 } }}>
       <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} justifyContent="space-between" alignItems={{ xs: 'flex-start', md: 'center' }} sx={{ mb: 3 }}>
         <Brand /><Button className="motion-toggle" size="small" onClick={toggleMotion} aria-pressed={motionPreference} aria-label="Toggle interface animations">{reduced ? 'Reduced motion' : motionPreference ? 'Motion on' : 'Motion off'}<span aria-hidden="true" className={motionEnabled ? 'motion-switch is-on' : 'motion-switch'} /></Button>
-        <Stack direction="row" spacing={1} alignItems="center" sx={{ maxWidth: '100%' }}><Chip label={`${user.email} · ${user.role}`} variant="outlined" sx={{ minWidth: 0 }} /><Button sx={{ flexShrink: 0 }} disabled={busy || policyBusy} onClick={() => run(async () => { select(''); await onLogout(); })}>Log out</Button></Stack>
+        <Stack direction="row" spacing={1} alignItems="center" sx={{ maxWidth: '100%' }}><Chip label={`${user.email} · ${user.role}`} variant="outlined" sx={{ minWidth: 0 }} /><Button sx={{ flexShrink: 0 }} disabled={busy || policyBusy || chatBusy} onClick={() => run(async () => { select(''); await onLogout(); })}>Log out</Button></Stack>
       </Stack>
-      {!page ? <div className="domain-home">
+      {page === 'AGENT_CHAT' && canUseChat ? <Suspense fallback={<Typography role="status">Opening Agent Chat…</Typography>}>
+        <AgentChat userId={user.id} onBack={() => navigate(null)} onBusyChange={setChatBusy}
+          onOpenRequest={saved => { navigate(saved.action); select(saved.requestId); }} />
+      </Suspense> : !page ? <div className="domain-home">
         <div className="workspace-intro"><div><span className="eyebrow">{isReviewer ? 'MANAGER WORKSPACE' : 'USER WORKSPACE'} / AGENT GOVERNANCE</span><h1 id="workspace-heading" tabIndex={-1}>{isReviewer ? <>A little oversight.<br /><em>A lot of confidence.</em></> : <>Big possibilities.<br /><em>Clear boundaries.</em></>}</h1><p>Three action spaces. One clear boundary.<br />Choose a domain to {isReviewer ? 'review requests and shape its policy.' : 'put your agents to work.'}</p></div><div className="home-insignia" aria-hidden="true"><span>as.</span><small>POWER, WITH PERMISSION.</small></div></div>
+        {canUseChat && <section className="agent-entry" aria-labelledby="agent-entry-title">
+          <div><h2 id="agent-entry-title">Agent Chat</h2><p>Request a refund by amount or delegate a sample order task. Follow the decision in one conversation.</p></div>
+          <Button variant="contained" onClick={() => navigate('AGENT_CHAT')} disabled={busy || policyBusy}>Open Agent Chat ↗</Button>
+        </section>}
         <DomainSelector value={null} onChange={action => navigate(action)} disabled={busy || policyBusy} realEmail={emailDelivery?.mode === 'SMTP'} />
         <div className="home-footnote"><span>01 / CHOOSE A DOMAIN</span><span>02 / {isReviewer ? 'REVIEW THE INTENT' : 'SUBMIT AN INTENT'}</span><span>03 / FOLLOW THE PROOF</span></div>
       </div> : <>
@@ -274,7 +285,7 @@ function Dashboard({ user, onLogout }) {
         </Section>}
         <Section title={isReviewer ? 'Request review' : 'Request outcome'} className="workspace-outcome">
           {!record ? <div className="empty-state"><span className="empty-symbol" aria-hidden="true">↗</span><h3>{requestId ? 'Finding your request' : isReviewer ? 'Select a request' : 'No request yet'}</h3><p>{requestId ? 'Loading the saved policy decision and status…' : isReviewer ? 'Open a request from the queue to inspect it and make a decision.' : 'Submit a request or load a saved ID to see its policy decision and next step.'}</p></div> : <>
-            <div className="request-progress" aria-label="Request progress">{['Submitted', 'Evaluated', 'Reviewed', 'Executed'].map((step, index) => { const complete = index < 2 || (index === 2 && record.approval) || (index === 3 && record.execution); return <span key={step} className={complete ? 'stage-complete' : ''}><motion.i className="stage-line" initial={false} animate={{ scaleX: complete ? 1 : 0 }} transition={{ duration: motionEnabled ? .5 : 0, delay: motionEnabled ? index * .07 : 0 }} />{String(index + 1).padStart(2, '0')}<strong>{step}</strong></span>; })}</div>
+            <div className="request-progress" aria-label="Request progress">{['Submitted', 'Evaluated', 'Reviewed', 'Executed'].map((step, index) => { const complete = index < 2 || (index === 2 && record.approval) || (index === 3 && record.status === 'EXECUTED'); return <span key={step} className={complete ? 'stage-complete' : ''}><motion.i className="stage-line" initial={false} animate={{ scaleX: complete ? 1 : 0 }} transition={{ duration: motionEnabled ? .5 : 0, delay: motionEnabled ? index * .07 : 0 }} />{String(index + 1).padStart(2, '0')}<strong>{step}</strong></span>; })}</div>
             <Row label="Current status" value={<motion.span className={`status-tag status-${record.status.toLowerCase()}`} key={`${record.requestId}-${record.status}`} initial={motionEnabled ? { opacity: 0, scale: .92 } : false} animate={{ opacity: 1, scale: 1 }}>{record.status}</motion.span>} />
             <div className="request-document">
               <ActionDetails action={record} currentFile={isReviewer && record.action === 'SANDBOX_FILE' && record.status === 'PENDING_APPROVAL'
