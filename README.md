@@ -808,6 +808,7 @@ do not quote an old count as a fresh full-suite result without rerunning.
 | 401 | AUTH_REQUIRED | Invalid/expired/revoked session |
 | 403 | CSRF_INVALID / ROLE_FORBIDDEN | Missing token or role |
 | 403 | AGENT_NOT_REGISTERED / AGENT_NOT_OWNED / AGENT_INACTIVE / TOOL_NOT_ALLOWED | Agent access denial |
+| 403 | SELF_REVIEW_FORBIDDEN | Reviewer submitted this request; another Manager/Admin must review it |
 | 409 | ACTION_NOT_PENDING / NOT_AUTHORIZED | Invalid lifecycle state |
 | 409 | EXECUTION_MISMATCH | Attempt differs from saved action |
 | 409 | REPLAY_DETECTED | Already executed |

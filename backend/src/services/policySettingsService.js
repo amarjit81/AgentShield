@@ -28,8 +28,11 @@ export async function readSandboxPolicy(database = prisma) {
   const stored = await database.sandboxPolicy.findUnique({ where: { id: 'sandbox' } });
   if (!stored) return defaultSandboxPolicy;
   const { readAction, writeAction, changeAction, deleteAction, ...policy } = stored;
+  // Rows saved before CHANGE/DELETE ALLOW was removed are read as REQUIRE_APPROVAL,
+  // the only safe meaning: those operations need a reviewed file preview to execute.
+  const reviewed = value => (value === 'ALLOW' ? 'REQUIRE_APPROVAL' : value);
   return { ...policy, operationActions: {
-    READ: readAction, WRITE: writeAction, CHANGE: changeAction, DELETE: deleteAction,
+    READ: readAction, WRITE: writeAction, CHANGE: reviewed(changeAction), DELETE: reviewed(deleteAction),
   } };
 }
 

@@ -15,12 +15,14 @@ const password = 'Test-password-123!';
 let passwordHash;
 let manager;
 let auth;
+let reviewerAuth;
 beforeAll(async () => { passwordHash = await bcrypt.hash(password, 12); });
-function request(application) {
+// Requests default to the submitting Manager; pass reviewerAuth to act as a second Manager.
+function request(application, session = auth) {
   const client = rawRequest(application);
   return {
-    get: path => client.get(path).set('Cookie', `agentshield_session=${auth.token}`),
-    post: path => client.post(path).set('Cookie', `agentshield_session=${auth.token}`).set('X-CSRF-Token', auth.session.csrfToken),
+    get: path => client.get(path).set('Cookie', `agentshield_session=${session.token}`),
+    post: path => client.post(path).set('Cookie', `agentshield_session=${session.token}`).set('X-CSRF-Token', session.session.csrfToken),
   };
 }
 async function account(email, role = 'USER') {
@@ -49,6 +51,7 @@ beforeEach(async () => {
   manager = await account('manager@example.test', 'MANAGER');
   await prisma.agent.create({ data: { id: 'SupportAgent-01', name: 'Support Agent', ownerId: manager.id, allowedTools: ['REFUND'] } });
   auth = await startSession(manager);
+  reviewerAuth = await startSession(await account('second-manager@example.test', 'MANAGER'));
 });
 
 describe('Backend refund execution and audits', () => {
@@ -74,7 +77,7 @@ describe('Backend refund execution and audits', () => {
   });
   async function create(amount = 8_000, review) {
     const response = await request(app).post('/api/actions').send(createRefundRequest(amount)).expect(201);
-    if (review) await request(app).post(`/api/actions/${response.body.requestId}/review`).send({ decision: review }).expect(200);
+    if (review) await request(app, reviewerAuth).post(`/api/actions/${response.body.requestId}/review`).send({ decision: review }).expect(200);
     return response.body.requestId;
   }
 
@@ -306,13 +309,13 @@ describe('POST /api/actions/:id/review', () => {
     async (decision, status) => {
       const created = await request(app).post('/api/actions').send(createRefundRequest()).expect(201);
       const id = created.body.requestId;
-      const reviewed = await request(app).post(`/api/actions/${id}/review`).send({ decision }).expect(200);
+      const reviewed = await request(app, reviewerAuth).post(`/api/actions/${id}/review`).send({ decision }).expect(200);
       expect(reviewed.body).toEqual({ requestId: id, status });
       const stored = await request(app).get(`/api/actions/${id}`).expect(200);
       expect(stored.body.status).toBe(status);
       expect(stored.body.arguments.amount).toBe(8_000);
       expect(stored.body.policyDecision.decision).toBe('REQUIRE_APPROVAL');
-      await request(app).post(`/api/actions/${id}/review`).send({ decision: 'APPROVE' }).expect(409);
+      await request(app, reviewerAuth).post(`/api/actions/${id}/review`).send({ decision: 'APPROVE' }).expect(409);
     },
   );
 
@@ -339,12 +342,29 @@ describe('POST /api/actions/:id/review', () => {
     await request(app).post('/api/actions/00000000-0000-4000-8000-000000000000/review').send({ decision: 'APPROVE' }).expect(404);
   });
 
+  it.each([['MANAGER', 'APPROVE'], ['MANAGER', 'REJECT'], ['ADMIN', 'APPROVE'], ['ADMIN', 'REJECT']])(
+    'refuses a %s %s review of a request they submitted', async (role, decision) => {
+      await prisma.user.update({ where: { id: manager.id }, data: { role } });
+      const created = await request(app).post('/api/actions').send(createRefundRequest()).expect(201);
+      const id = created.body.requestId;
+      const reviewed = await request(app).post(`/api/actions/${id}/review`).send({ decision }).expect(403);
+      expect(reviewed.body.error).toBe('SELF_REVIEW_FORBIDDEN');
+      expect((await prisma.actionRequest.findUnique({ where: { id } })).status).toBe('PENDING_APPROVAL');
+      expect(await prisma.approvalRecord.count({ where: { requestId: id } })).toBe(0);
+      const denied = await prisma.auditEvent.findMany({ where: { requestId: id, event: 'REVIEW_DENIED' } });
+      expect(denied).toHaveLength(1);
+      expect(denied[0].details).toMatchObject({ code: 'SELF_REVIEW_FORBIDDEN', reviewerId: manager.id, attemptedStatus: decision === 'APPROVE' ? 'APPROVED' : 'REJECTED' });
+      // A different Manager can still review the same request afterwards.
+      await request(app, reviewerAuth).post(`/api/actions/${id}/review`).send({ decision }).expect(200);
+    },
+  );
+
   it('lets only one of two competing reviews change the pending status', async () => {
     const created = await request(app).post('/api/actions').send(createRefundRequest()).expect(201);
     const url = `/api/actions/${created.body.requestId}/review`;
     const results = await Promise.all([
-      request(app).post(url).send({ decision: 'APPROVE' }),
-      request(app).post(url).send({ decision: 'REJECT' }),
+      request(app, reviewerAuth).post(url).send({ decision: 'APPROVE' }),
+      request(app, reviewerAuth).post(url).send({ decision: 'REJECT' }),
     ]);
     expect(results.map(result => result.status).sort()).toEqual([200, 409]);
     const stored = await request(app).get(`/api/actions/${created.body.requestId}`).expect(200);

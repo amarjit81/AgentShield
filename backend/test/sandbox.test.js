@@ -68,6 +68,25 @@ describe('Sandbox API flow', () => {
     await post(`/api/actions/${id}/execute`, body, managerAuth).expect(200);
   });
 
+  it.each(['CHANGE', 'DELETE'])('queues %s for review even when a legacy saved policy says ALLOW', async operation => {
+    // Simulates a row saved before CHANGE/DELETE ALLOW was removed from the settings schema.
+    await prisma.sandboxPolicy.create({ data: { id: 'sandbox', allowedPaths: ['workspace/'], protectedPaths: ['workspace/protected/'],
+      readAction: 'ALLOW', writeAction: 'ALLOW', changeAction: 'ALLOW', deleteAction: 'ALLOW', maxContentBytes: 8000, version: 3,
+      updatedByEmail: manager.email } });
+    try {
+      expect((await get('/api/policy/sandbox', managerAuth).expect(200)).body.policy.operationActions)
+        .toEqual({ READ: 'ALLOW', WRITE: 'ALLOW', CHANGE: 'REQUIRE_APPROVAL', DELETE: 'REQUIRE_APPROVAL' });
+      await fileTool.executeSandboxFile(file('WRITE'));
+      const body = file(operation);
+      const created = await post('/api/actions', body).expect(201);
+      expect(created.body).toMatchObject({ decision: 'REQUIRE_APPROVAL', status: 'PENDING_APPROVAL' });
+      expect(created.body.policy.operationActions[operation]).toBe('REQUIRE_APPROVAL');
+      const id = created.body.requestId;
+      await approveFile(id);
+      expect((await post(`/api/actions/${id}/execute`, body).expect(200)).body.status).toBe('EXECUTED');
+    } finally { await prisma.sandboxPolicy.deleteMany(); }
+  });
+
   it('shows the Manager the current text and the proposed change before approving', async () => {
     await fileTool.executeSandboxFile(file('WRITE'));
     const body = file('CHANGE');

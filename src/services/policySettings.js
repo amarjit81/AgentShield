@@ -15,7 +15,8 @@ const refundPolicy = policy => Number.isInteger(policy?.autoApproveLimit) && Num
 const emailPolicy = policy => Array.isArray(policy?.internalDomains) && Array.isArray(policy?.blockedDomains)
   && ['REQUIRE_APPROVAL', 'BLOCK'].includes(policy?.externalAction) && Number.isInteger(policy?.version);
 const sandboxPolicy = policy => Array.isArray(policy?.allowedPaths) && Array.isArray(policy?.protectedPaths)
-  && ['READ', 'WRITE', 'CHANGE', 'DELETE'].every(operation => ['ALLOW', 'REQUIRE_APPROVAL', 'BLOCK'].includes(policy?.operationActions?.[operation]))
+  && ['READ', 'WRITE'].every(operation => ['ALLOW', 'REQUIRE_APPROVAL', 'BLOCK'].includes(policy?.operationActions?.[operation]))
+  && ['CHANGE', 'DELETE'].every(operation => ['REQUIRE_APPROVAL', 'BLOCK'].includes(policy?.operationActions?.[operation]))
   && Number.isInteger(policy?.maxContentBytes) && Number.isInteger(policy?.version);
 const save = (path, validate, settings) => request(path, validate, { method: 'PUT', headers: { 'Content-Type': 'application/json', ...csrfHeaders() }, body: JSON.stringify(settings) });
 

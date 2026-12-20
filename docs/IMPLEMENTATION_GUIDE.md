@@ -420,8 +420,11 @@ ignored directory. On Vercel it uses `/tmp/agentshield-demo-workspace` because t
 deployed function bundle is read-only. WRITE creates a new file and refuses to overwrite an existing
 file; READ returns its actual plain-text contents; CHANGE replaces an existing
 file; DELETE removes an existing file. The default policy allows READ/WRITE and
-requires Manager/Admin approval for CHANGE/DELETE, while editable settings can
-allow, review, or block each operation. Logical workspace/notes.txt maps only to
+requires Manager/Admin approval for CHANGE/DELETE. Editable settings can allow,
+review, or block READ and WRITE, but CHANGE and DELETE can only be reviewed or
+blocked: execution runs them only against a Manager-reviewed SHA-256 file preview,
+so an automatic ALLOW would authorize a request that could never execute (it
+previously failed with FILE_PREVIEW_REQUIRED). Logical workspace/notes.txt maps only to
 backend/demo-workspace/notes.txt. Nested paths are supported. No arbitrary OS
 path can be supplied through the API.
 
@@ -458,7 +461,7 @@ The same portable logical namespace is mapped beneath the fixed demo directory.
 and fail-closed behavior as the other policies. OPA always enforces the permanent
 workspace/ boundary and workspace/protected/ block. The versioned database settings
 can only narrow paths inside that boundary, select ALLOW/REQUIRE_APPROVAL/BLOCK for
-each operation, and limit WRITE/CHANGE content bytes. Content is counted but not
+READ and WRITE and REQUIRE_APPROVAL/BLOCK for CHANGE and DELETE, and limit WRITE/CHANGE content bytes. Content is counted but not
 classified. Default rules are:
 
 | Target and operation | Decision |
@@ -483,7 +486,13 @@ up to 100 allowed and 100 additional protected prefixes. Saving uses optimistic
 version matching and records the editor email. Settings apply only to new requests;
 the saved PolicyDecision snapshot preserves the earlier meaning. Even an ALLOW
 selection cannot bypass the permanent root/protected boundary or portable path
-schema. Invalid stored settings fail closed.
+schema. Invalid stored settings fail closed. PUT `/api/policy/sandbox` returns
+400 INVALID_SANDBOX_POLICY for CHANGE or DELETE set to ALLOW, and the settings form
+does not offer that choice. A row saved before this rule is read by
+`readSandboxPolicy` with CHANGE/DELETE ALLOW shown and evaluated as
+REQUIRE_APPROVAL, so existing deployments keep working without a data migration.
+If `evaluateSandboxPolicy` is ever handed ALLOW for those operations directly, it
+throws PolicyUnavailableError (fail closed) instead of authorizing.
 
 The agent needs explicit SANDBOX_FILE permission at submission and execution;
 REFUND or SEND_EMAIL grants do not imply file permission. The existing request
@@ -685,6 +694,14 @@ Only PENDING_APPROVAL can change. The transaction saves ApprovalRecord with the
 exact stored action snapshot, changes status to APPROVED or REJECTED, and appends
 ACTION_REVIEWED. Competing/repeated reviews produce HTTP 409; known non-pending
 requests also append REVIEW_DENIED. Missing IDs produce 404.
+
+Separation of duties: a Manager or Admin cannot approve or reject a request they
+submitted (the request's ownerId equals the reviewer's user ID). Inside the same
+locked transaction, reviewPendingAction appends REVIEW_DENIED with code
+SELF_REVIEW_FORBIDDEN and saves no approval; the API returns
+403 SELF_REVIEW_FORBIDDEN and the request stays PENDING_APPROVAL for another
+Manager/Admin. The check runs in the backend, so the UI cannot bypass it. Legacy
+requests without an owner are not affected because there is no submitter to compare.
 
 Review requires a valid session, CSRF token, and current MANAGER or ADMIN role.
 The middleware reads the role from User on each request, so a role downgrade
@@ -1552,6 +1569,15 @@ database suites cannot delete each other's fixtures. CLI checks release the pare
 Prisma connection before launching separate registration processes.
 
 ## 12. Verification record
+
+2026-12-20 approval and sandbox integrity fixes:
+
+- Full backend Vitest suite passed on a disposable local PostgreSQL 16 database
+  after `prisma migrate deploy`: 267 passed, 2 skipped. With the source fixes
+  temporarily removed, the 9 new tests failed, confirming they cover the bugs.
+- The 19 Node test runner tests passed and `npm run build` succeeded.
+- The new GitHub Actions workflow was validated as YAML locally; its first real
+  run happens on the pull request.
 
 2026-11-20 login illustration:
 
@@ -2476,6 +2502,18 @@ three simulators, stack, MVP boundaries, deterministic-policy requirement, and
 architecture. Later approved architecture decisions must be recorded separately.
 
 ## 18. Implementation history
+
+### 2026-12-20 — Blocked self-approval, fixed sandbox CHANGE/DELETE ALLOW, added CI
+
+- reviewPendingAction refuses a review by the request's own submitter with
+  403 SELF_REVIEW_FORBIDDEN and a REVIEW_DENIED audit row. Tests now use a
+  second Manager for reviews, plus new self-review cases for Manager and Admin.
+- The sandbox settings schema and form no longer accept ALLOW for CHANGE/DELETE;
+  legacy rows are read as REQUIRE_APPROVAL. Before this, such requests were
+  AUTHORIZED but always failed at execution with FILE_PREVIEW_REQUIRED.
+- Added `.github/workflows/ci.yml`: backend Vitest against a PostgreSQL 16 service
+  container after `prisma migrate deploy`, plus Node test runner tests and the
+  frontend build.
 
 ### 2026-11-20 — Added flowing text to the login illustration
 

@@ -1,0 +1,60 @@
+name: CI
+
+on:
+  push:
+    branches: [main, codex/brand-redesign]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: Backend tests (Vitest + Postgres)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: agentshield
+          POSTGRES_PASSWORD: agentshield
+          POSTGRES_DB: agentshield_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U agentshield"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      # Disposable CI database only; the tests delete all rows between cases.
+      DATABASE_URL: postgresql://agentshield:agentshield@localhost:5432/agentshield_test
+      AGENTSHIELD_TEST_DATABASE: '1'
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+      - run: npx prisma generate
+      - run: npx prisma migrate deploy
+      - run: npm test
+
+  frontend:
+    name: Node tests and frontend build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - run: npm ci
+      - run: node --test scripts/*.test.js src/services/*.test.js
+      - run: npm run build

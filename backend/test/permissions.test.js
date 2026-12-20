@@ -96,6 +96,11 @@ describe('Email and sandbox policy customization', () => {
     expect(saved).toMatchObject({ ...settings, version: 3, updatedByEmail: manager.email });
     await managerClient.put('/api/policy/sandbox').send(settings).expect(409);
     await managerClient.put('/api/policy/sandbox').send({ ...settings, version: 3, allowedPaths: ['outside/'] }).expect(400);
+    for (const operation of ['CHANGE', 'DELETE']) {
+      const allowAll = { ...settings, version: 3, operationActions: { ...settings.operationActions, [operation]: 'ALLOW' } };
+      expect((await managerClient.put('/api/policy/sandbox').send(allowAll).expect(400)).body.error).toBe('INVALID_SANDBOX_POLICY');
+    }
+    expect((await managerClient.get('/api/policy/sandbox').expect(200)).body.policy.version).toBe(3);
     await ownerClient.get('/api/policy/sandbox').expect(403);
   });
 });
