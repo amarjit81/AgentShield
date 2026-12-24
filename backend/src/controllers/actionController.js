@@ -88,6 +88,8 @@ export async function reviewAction(request, response) {
 
   const status = body.data.decision === 'APPROVE' ? 'APPROVED' : 'REJECTED';
   const updated = await reviewPendingAction(params.data.id, status, request.user, body.data.fileSha256);
+  if (updated.selfReview) return response.status(403).json({ error: 'SELF_REVIEW_FORBIDDEN',
+    message: 'You submitted this request, so another Manager or Admin must review it.' });
   if (updated.previewChanged) return response.status(409).json({ error: 'FILE_PREVIEW_CHANGED',
     message: 'The file is missing or has changed since the preview. Refresh it before approving.' });
   if (updated.count === 0) {
@@ -130,7 +132,11 @@ export async function createAction(request, response) {
   }
 
   const actionRequest = validation.data;
-  const result = await submitActionRequest(actionRequest, request.user.id);
+  const expectedEmailMode = actionRequest.action === 'SEND_EMAIL' ? request.get('X-AgentShield-Email-Mode') : undefined;
+  if (expectedEmailMode !== undefined && !['SIMULATED', 'SMTP'].includes(expectedEmailMode)) {
+    return response.status(400).json({ error: 'INVALID_EMAIL_MODE', message: 'Choose a valid email delivery mode.' });
+  }
+  const result = await submitActionRequest(actionRequest, request.user.id, expectedEmailMode);
   if (result.error) {
     const { httpStatus, ...body } = result;
     return response.status(httpStatus).json(body);

@@ -28,7 +28,7 @@ policyRouter.get('/sandbox', async (_request, response) => response.json({ polic
 policyRouter.put('/sandbox', async (request, response) => {
   const validation = sandboxSettingsSchema.safeParse(request.body);
   if (!validation.success) return response.status(400).json({ error: 'INVALID_SANDBOX_POLICY',
-    message: 'Use unique workspace/ folder prefixes, a decision for every operation, and a content limit from 1 to 8,000 bytes. Include the current policy version.' });
+    message: 'Use unique workspace/ folder prefixes, a decision for every operation (CHANGE and DELETE need approval or are blocked), and a content limit from 1 to 8,000 bytes. Include the current policy version.' });
   const policy = await saveSandboxPolicy(validation.data, request.user.email);
   if (!policy) return response.status(409).json({ error: 'POLICY_CHANGED', message: 'Another manager changed the sandbox policy. Reload it before saving again.' });
   return response.json({ policy });

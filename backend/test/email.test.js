@@ -34,7 +34,7 @@ describe('Email request, review, and simulator', () => {
     const executed = await post(`/api/actions/${id}/execute`, body).expect(200);
     expect(executed.body.execution.result).toMatchObject({ simulator: 'SEND_EMAIL', simulated: true, delivered: false, recipient: body.target, ...body.arguments });
     const saved = await get(`/api/actions/${id}`).expect(200);
-    expect(saved.body.policyDecision.policy).toEqual({ version: 1, internalDomains: ['agentshield.test'], blockedDomains: ['blocked.example'] });
+    expect(saved.body.policyDecision.policy).toEqual({ version: 1, internalDomains: ['agentshield.test'], blockedDomains: ['blocked.example'], externalAction: 'REQUIRE_APPROVAL' });
     expect(saved.body.arguments).toEqual(body.arguments);
     expect((await get(`/api/actions/${id}/audit`)).body.events.map(event => event.event)).toEqual(['REQUEST_RECEIVED', 'POLICY_EVALUATED', 'EMAIL_SIMULATED']);
     expect((await prisma.policyDecision.findUnique({ where: { requestId: id } })).autoApproveLimit).toBeNull();

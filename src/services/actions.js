@@ -1,4 +1,4 @@
-import { csrfHeaders } from './auth';
+import { csrfHeaders } from './auth.js';
 
 async function api(path, options = {}) {
   const response = await fetch(`/api/actions${path}`, { credentials: 'same-origin', ...options });
@@ -7,6 +7,7 @@ async function api(path, options = {}) {
     if (response.status === 401) window.dispatchEvent(new Event('agentshield-session-ended'));
     const error = new Error(payload?.message || `Action API returned HTTP ${response.status}.`);
     error.code = payload?.error;
+    error.status = response.status;
     throw error;
   }
   if (!payload || typeof payload !== 'object') throw new Error('Action API returned an incomplete response.');
@@ -17,8 +18,10 @@ function post(body) {
   return { method: 'POST', headers: { 'Content-Type': 'application/json', ...csrfHeaders() }, body: JSON.stringify(body) };
 }
 
-export function createAction(body) {
-  return api('', post(body));
+export function createAction(body, expectedEmailMode) {
+  const options = post(body);
+  if (expectedEmailMode) options.headers['X-AgentShield-Email-Mode'] = expectedEmailMode;
+  return api('', options);
 }
 
 export async function getEmailDelivery(signal) {
@@ -62,7 +65,10 @@ export function executeAction(id, body) {
 export async function reviewAction(requestId, decision, fileSha256) {
   const payload = await api(`/${encodeURIComponent(requestId)}/review`, post({ decision, ...(fileSha256 ? { fileSha256 } : {}) }));
   const expectedStatus = decision === 'APPROVE' ? 'APPROVED' : 'REJECTED';
-  if (payload?.requestId !== requestId || payload?.status !== expectedStatus) {
+  const receipt = payload?.execution?.result;
+  const approvedAndSent = decision === 'APPROVE' && payload?.approved === true && payload.status === 'EXECUTED'
+    && receipt?.transport === 'SMTP' && receipt.deliveryStatus === 'ACCEPTED';
+  if (payload?.requestId !== requestId || (payload.status !== expectedStatus && !approvedAndSent)) {
     throw new Error('Review API returned an incomplete or unexpected response.');
   }
   return payload;

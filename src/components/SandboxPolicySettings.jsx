@@ -6,6 +6,9 @@ const pathPattern = /^workspace\/(?:[a-z0-9][a-z0-9_-]*(?:\.[a-z0-9_-]+)*\/)*$/;
 const lines = value => value.split(/\r?\n/).map(item => item.trim().toLowerCase()).filter(Boolean);
 const operations = ['READ', 'WRITE', 'CHANGE', 'DELETE'];
 const choices = [['ALLOW', 'Allow automatically'], ['REQUIRE_APPROVAL', 'Require Manager/Admin approval'], ['BLOCK', 'Block']];
+// CHANGE/DELETE run only against a Manager-reviewed file preview, so they cannot be allowed automatically.
+const reviewedOperations = ['CHANGE', 'DELETE'];
+const choicesFor = operation => (reviewedOperations.includes(operation) ? choices.filter(([value]) => value !== 'ALLOW') : choices);
 
 export default function SandboxPolicySettings({ disabled, onBusyChange }) {
   const [policy, setPolicy] = useState(null);
@@ -43,7 +46,7 @@ export default function SandboxPolicySettings({ disabled, onBusyChange }) {
     finally { setBusy(false); onBusyChange(false); }
   }
   return <Stack spacing={2}>
-    <Alert severity="info">The permanent workspace/ boundary and workspace/protected/ block cannot be bypassed. These settings can only narrow access or change decisions inside that boundary.</Alert>
+    <Alert severity="info">The permanent workspace/ boundary and workspace/protected/ block cannot be bypassed. These settings can only narrow access or change decisions inside that boundary. CHANGE and DELETE always need Manager/Admin review of the current file, or can be blocked.</Alert>
     {error && <Alert severity="error">{error}</Alert>}
     {notice && <Alert severity="success">{notice}</Alert>}
     {!policy && !error && <Typography>Loading sandbox policy...</Typography>}
@@ -57,7 +60,7 @@ export default function SandboxPolicySettings({ disabled, onBusyChange }) {
       {operations.map(operation => <TextField key={operation} select label={`${operation} decision`} value={actions[operation]}
         disabled={disabled || busy || !policy} sx={{ minWidth: 230, flex: 1 }}
         onChange={event => setActions(current => ({ ...current, [operation]: event.target.value }))}>
-        {choices.map(([value, label]) => <MenuItem key={value} value={value}>{label}</MenuItem>)}
+        {choicesFor(operation).map(([value, label]) => <MenuItem key={value} value={value}>{label}</MenuItem>)}
       </TextField>)}
     </Stack>
     <TextField label="Maximum WRITE/CHANGE content (UTF-8 bytes)" type="number" value={maximum}

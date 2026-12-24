@@ -3,6 +3,7 @@ import { actionRequestSchema, executionSchema } from '../src/schemas/actionSchem
 import { evaluateSandboxPolicy } from '../src/services/sandboxPolicyService.js';
 import { loadPolicyEvaluator, PolicyUnavailableError } from '../src/services/opaPolicy.js';
 import { simulateSandboxFile } from '../src/services/sandboxSimulator.js';
+import { defaultSandboxPolicy } from '../src/services/policySettingsService.js';
 import * as sdk from '@open-policy-agent/opa-wasm';
 
 vi.mock('@open-policy-agent/opa-wasm', { spy: true });
@@ -66,14 +67,21 @@ describe('Sandbox validation and real OPA policy', () => {
 
   it('applies custom path, operation and content-size settings without weakening the hard boundary', () => {
     const settings = { version: 5, allowedPaths: ['workspace/reports/'], protectedPaths: ['workspace/reports/private/'],
-      operationActions: { READ: 'BLOCK', WRITE: 'REQUIRE_APPROVAL', CHANGE: 'ALLOW', DELETE: 'BLOCK' }, maxContentBytes: 5 };
+      operationActions: { READ: 'BLOCK', WRITE: 'REQUIRE_APPROVAL', CHANGE: 'REQUIRE_APPROVAL', DELETE: 'BLOCK' }, maxContentBytes: 5 };
     expect(evaluateSandboxPolicy(action('workspace/reports/new.txt', 'WRITE'), settings)).toMatchObject({ decision: 'BLOCK', policyVersion: 'opa-sandbox-r1-v5' });
     const shortWrite = action('workspace/reports/new.txt', 'WRITE'); shortWrite.arguments.content = 'hello';
     expect(evaluateSandboxPolicy(shortWrite, settings).decision).toBe('REQUIRE_APPROVAL');
     const change = action('workspace/reports/current.txt', 'CHANGE'); change.arguments.content = 'hello';
-    expect(evaluateSandboxPolicy(change, settings).decision).toBe('ALLOW');
+    expect(evaluateSandboxPolicy(change, settings).decision).toBe('REQUIRE_APPROVAL');
     expect(evaluateSandboxPolicy(action('workspace/notes.txt', 'READ'), settings).decision).toBe('BLOCK');
     expect(evaluateSandboxPolicy(action('workspace/reports/private/key.txt', 'READ'), settings).decision).toBe('BLOCK');
     expect(evaluateSandboxPolicy(action('workspace/protected/config.txt', 'READ'), { ...settings, allowedPaths: ['workspace/'] }).decision).toBe('BLOCK');
+  });
+
+  it.each(['CHANGE', 'DELETE'])('fails closed instead of auto-authorizing %s without a reviewed preview', operation => {
+    const settings = { ...defaultSandboxPolicy, operationActions: { ...defaultSandboxPolicy.operationActions, [operation]: 'ALLOW' } };
+    const request = action('workspace/notes.txt', operation);
+    if (operation === 'CHANGE') request.arguments.content = 'new text';
+    expect(() => evaluateSandboxPolicy(request, settings)).toThrow(PolicyUnavailableError);
   });
 });

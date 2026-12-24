@@ -69,6 +69,15 @@ export function reviewPendingAction(id, status, reviewer, fileSha256) {
       } });
       return { count: 0 };
     }
+    // Separation of duties: the person who submitted a request (through their
+    // agent) must not be the person who approves or rejects it.
+    if (stored.ownerId && stored.ownerId === reviewer.id) {
+      await transaction.auditEvent.create({ data: {
+        requestId: id, event: 'REVIEW_DENIED', status: 'BLOCKED',
+        reason: 'A reviewer cannot review a request they submitted.', details: { attemptedStatus: status, requestStatus: stored.status, reviewerId: reviewer.id, code: 'SELF_REVIEW_FORBIDDEN' },
+      } });
+      return { count: 0, selfReview: true };
+    }
     let reviewedFileSha256;
     if (status === 'APPROVED' && stored.action === 'SANDBOX_FILE'
       && ['DELETE', 'CHANGE'].includes(stored.arguments.operation)) {

@@ -1,5 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "git": { "deploymentEnabled": { "main": false } },
   "framework": "vite",
   "installCommand": "npm ci && npm --prefix backend ci",
   "buildCommand": "npm --prefix backend run prisma:generate && npm run build",
