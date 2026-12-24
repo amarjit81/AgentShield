@@ -2503,6 +2503,16 @@ architecture. Later approved architecture decisions must be recorded separately.
 
 ## 18. Implementation history
 
+### 2026-12-24 — Paused automatic Vercel deploys from main
+
+- `vercel.json` sets `git.deploymentEnabled.main` to `false`, so a push or merge
+  to `main` no longer replaces the production site. Other branches still get
+  preview builds.
+- Reason: production was last deployed from local code (2026-12-22) that adds
+  durable sandbox storage and a migration not yet pushed to GitHub. Deploying
+  `main` would have replaced it with older sandbox code.
+- Remove the setting once that code is on `main`.
+
 ### 2026-12-20 — Blocked self-approval, fixed sandbox CHANGE/DELETE ALLOW, added CI
 
 - reviewPendingAction refuses a review by the request's own submitter with
