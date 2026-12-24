@@ -1,17 +1,28 @@
 # AgentShield
 
-AgentShield is a local security gateway for agent-requested actions. It sits
-between a user or agent and a controlled tool, evaluates deterministic policy,
-requires a Manager/Admin decision when necessary, verifies that execution still
-matches the authorized action, and records durable evidence of the result.
+**An approval gateway for AI-agent tool calls.** When a manager approves an INR
+8,000 refund, that approval should not be usable for an INR 80,000 one.
+AgentShield saves the exact action that was approved, compares it again at
+execution time, and refuses anything that changed or already ran.
 
-The current implementation demonstrates three domains:
+[Live demo](https://agentshield-demo.vercel.app) (use **Try the evaluation demo** on the sign-in page) ·
+[Architecture](#system-architecture) · [Run it locally](#local-setup) · [Tests](#testing)
 
-- **Refund:** deterministic INR thresholds and a simulated refund receipt.
+![AgentShield workspace showing the refund, email and sandbox file domains](docs/images/workspace.jpg)
+
+An agent or user submits an action, Open Policy Agent rules decide whether it is
+allowed, blocked or needs review, a Manager/Admin reviews it when required, and
+the backend re-verifies agent, action, target and arguments before running it.
+Every step is written to an audit trail. Three domains are implemented:
+
+- **Refund:** INR thresholds and a simulated refund receipt.
 - **Email:** recipient-domain policy, full-message approval, simulation, and
   optional real SMTP delivery through Nodemailer.
 - **Sandbox Files:** real contained READ, WRITE, CHANGE, and DELETE operations
   inside a dedicated demo folder.
+
+Built with React, Express, PostgreSQL, Prisma, Zod and OPA (Rego compiled to
+WebAssembly), and tested with Vitest and Supertest.
 
 This README is the primary technical handbook for the repository. For the
 chronological implementation and verification record, see
