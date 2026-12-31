@@ -21,7 +21,7 @@ try {
 }
 
 if (!serverModule) {
-  throw new Error('Local Prisma server tooling was not found. Start your configured PostgreSQL database, or set up Prisma dev tooling first.');
+  throw new Error('The local database tool is not installed. Run: npm --prefix backend install');
 }
 
 // Match the package's ESM entry point when launching from an ESM script.

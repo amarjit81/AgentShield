@@ -607,7 +607,27 @@ Responses never include password hashes or SMTP credentials.
 
 ## Local setup
 
+### Quick start (Mac, Windows or Linux)
+
+You need Node.js 22 and nothing else. From the repository root:
+
+```bash
+npm install
+npm --prefix backend install
+npm --prefix backend run prisma:generate
+npm run preview:local
+```
+
+Wait for `ALL SERVICES READY`, then open <http://127.0.0.1:5174/>. This starts its own
+local database, applies the migrations, and creates the demo User, Manager and agents.
+The terminal prints the demo sign-in details. Records are kept between runs. Press
+Ctrl+C to stop.
+
+The rest of this section is for running against your own PostgreSQL database.
+
 ### Install and migrate
+
+Create `backend/.env` first (next step), because the migration needs `DATABASE_URL`.
 
 ```bash
 npm install
@@ -642,7 +662,11 @@ From repository root:
 npm run dev
 ```
 
-The supervisor monitors database 51214, Express 3000, and Vite 5173. It probes
+The supervisor reads `DATABASE_URL` from `backend/.env`. If it points to your own
+PostgreSQL, the supervisor waits for that server and never starts or stops it. If it
+points to local port 51214, the supervisor starts the bundled development database.
+
+It monitors that database, Express 3000, and Vite 5173. It probes
 ports every five seconds, bounds restart storms, checks a real DB query every 30
 seconds, and restarts only the DB process it started. It reuses state and never
 resets records. Open <http://localhost:5173>.
@@ -707,7 +731,8 @@ for User/Manager because normal tabs share cookies.
 
 | Command | Purpose |
 |---|---|
-| `npm run dev` | Full local supervisor |
+| `npm run preview:local` | Ready-made local demo with its own database |
+| `npm run dev` | Full local supervisor using `backend/.env` |
 | `npm run demo:dev` | Same supervisor alias |
 | `npm run frontend:dev` | Vite only |
 | `npm run build` | Production frontend bundle |

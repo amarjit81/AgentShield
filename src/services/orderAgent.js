@@ -109,6 +109,13 @@ export function isChatRequest(record) {
     || (record?.action === 'SEND_EMAIL' && record.executionMode === 'SMTP');
 }
 
+export function waitingNotice(record) {
+  if (record?.status !== 'PENDING_APPROVAL') return '';
+  const workspace = { REFUND: 'Refunds', SEND_EMAIL: 'Email', SANDBOX_FILE: 'Sandbox Files' }[record.action];
+  const next = record.executionMode === 'SMTP' ? 'Manager approval sends the email.' : 'After approval, load this ID there to run it.';
+  return `Your earlier request is still waiting for a Manager. Find it in ${workspace} with ID ${record.requestId}. ${next}`;
+}
+
 export function requestUpdate(record) {
   const reason = record.policyDecision?.reason ?? record.reason;
   switch (record.status) {

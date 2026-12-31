@@ -4,7 +4,7 @@ import { createAction, executeAction, getAction, getEmailDelivery } from '../ser
 import { getAgents } from '../services/agents';
 import {
   amountRefundPrompt, delayPrompt, demoOrders, formatRupees, isChatRequest, pickAgent,
-  prepareOrderTask, refundPrompt, requestUpdate,
+  prepareOrderTask, refundPrompt, requestUpdate, waitingNotice,
 } from '../services/orderAgent';
 
 const ready = ['APPROVED', 'AUTHORIZED'];
@@ -230,12 +230,14 @@ export default function AgentChat({ userId, onBack, onOpenRequest, onBusyChange 
   }
 
   function newTask() {
+    // Leaving a waiting request only stops following it here. It stays in the Manager queue.
+    const notice = waitingNotice(record);
     remember(null);
     automaticId.current = null;
     attemptedId.current = null;
     lastStatus.current = '';
     setRecord(null); setProposal(null); setError(''); setSyncError('');
-    setMessages([{ sender: 'agent', text: welcome }]);
+    setMessages([...(notice ? [{ sender: 'agent', text: notice }] : []), { sender: 'agent', text: welcome }]);
   }
 
   const locked = Boolean(proposal || tracking || busy);
@@ -247,7 +249,7 @@ export default function AgentChat({ userId, onBack, onOpenRequest, onBusyChange 
     && record.execution?.result?.operation === 'READ' ? record.execution.result.content : undefined;
   const canStartOver = tracking && (
     (!record && (syncError.includes('no longer') || syncError.includes('cannot be tracked')))
-    || Boolean(record && (!live.includes(record.status) || (ready.includes(record.status) && tracking.attempted && error)))
+    || Boolean(record && (!live.includes(record.status) || record.status === 'PENDING_APPROVAL' || (ready.includes(record.status) && tracking.attempted && error)))
   );
 
   return <div className="agent-workspace">
@@ -298,6 +300,7 @@ export default function AgentChat({ userId, onBack, onOpenRequest, onBusyChange 
             {canComplete && <Button size="small" variant="contained" disabled={busy} onClick={() => complete(record)}>{completeLabel}</Button>}
             {canStartOver && <Button size="small" variant="outlined" disabled={busy} onClick={newTask}>New task</Button>}
           </div>
+          {record?.status === 'PENDING_APPROVAL' && <p className="agent-ticket-hint">You can wait here for the Manager, or select New task. This request will stay in the review queue.</p>}
           {canComplete && <p className="agent-ticket-hint">This request is ready. Select {completeLabel} to resume it in this page.</p>}
         </div>}
         <form className="agent-composer" onSubmit={event => { event.preventDefault(); prepare(prompt); }}>
