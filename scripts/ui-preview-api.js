@@ -9,18 +9,19 @@ import { parseEnv } from 'node:util';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const backend = join(root, 'backend');
-const require = createRequire(import.meta.url);
+// The local database tool is installed with the backend's development packages.
+const require = createRequire(join(backend, 'package.json'));
 let database, api, prisma, healthTimer, closing = false;
 async function findTooling() {
   try { return require.resolve('@prisma/dev'); } catch { /* Search existing cache. */ }
-  if (!process.env.LOCALAPPDATA) throw new Error('Local Prisma tooling is not installed.');
+  if (!process.env.LOCALAPPDATA) throw new Error('The local database tool is not installed. Run: npm --prefix backend install');
   const cache = join(process.env.LOCALAPPDATA, 'npm-cache', '_npx');
   for (const entry of await readdir(cache, { withFileTypes: true })) {
     if (!entry.isDirectory()) continue;
     try { return require.resolve(join(cache, entry.name, 'node_modules', '@prisma', 'dev')); }
     catch { /* Try next cached package. */ }
   }
-  throw new Error('Local Prisma tooling is not installed.');
+  throw new Error('The local database tool is not installed. Run: npm --prefix backend install');
 }
 async function migrate() {
   await new Promise((resolve, reject) => {

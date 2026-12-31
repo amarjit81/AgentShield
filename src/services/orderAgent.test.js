@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { isChatRequest, pickAgent, prepareOrderTask, requestUpdate } from './orderAgent.js';
+import { isChatRequest, pickAgent, prepareOrderTask, requestUpdate, waitingNotice } from './orderAgent.js';
 
 test('refund commands derive the amount from the order record', () => {
   const proposal = prepareOrderTask('  Process the refund for order #1042. ');
@@ -102,4 +102,12 @@ test('sandbox chat reports confirmed filesystem execution separately from simula
   const result = { tool: 'SANDBOX_FILE', filesystemAccessed: true, operation: 'CHANGE', target: 'workspace/notes.txt' };
   assert.equal(requestUpdate({ ...saved, approval: { decision: 'APPROVE' }, execution: { result } }),
     'Manager approved. Sandbox change completed for workspace/notes.txt.');
+});
+
+test('leaving a waiting request tells the user where to find it', () => {
+  const waiting = { requestId: 'abc-123', action: 'REFUND', status: 'PENDING_APPROVAL', executionMode: 'SIMULATED' };
+  assert.match(waitingNotice(waiting), /Refunds with ID abc-123.*After approval/);
+  assert.match(waitingNotice({ ...waiting, action: 'SEND_EMAIL', executionMode: 'SMTP' }), /approval sends the email/);
+  assert.equal(waitingNotice({ ...waiting, status: 'EXECUTED' }), '');
+  assert.equal(waitingNotice(null), '');
 });

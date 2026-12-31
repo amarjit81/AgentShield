@@ -71,6 +71,7 @@ replace critical identity, permission, amount, or execution-integrity rules.
 
 ```text
 scripts/demo-supervisor.js      Local demo service monitor; starts stopped DB/API/Vite processes
+scripts/database-target.js      Decides from DATABASE_URL which database the monitor waits for
 api/index.js                    Vercel entry point; exports the existing Express app
 vercel.json                    Installs both packages, generates Prisma, includes policies, routes UI/API
 src/
@@ -1004,7 +1005,11 @@ known client error from an uncertain response.
 
 Agent Chat follows one request at a time. Per-user session storage keeps the
 request ID and execution-attempt flag across a same-tab refresh. On return,
-the chat reads the saved status. Use **Complete simulation** for a restored
+the chat reads the saved status. While a request waits for a Manager, **New task**
+stops following it and unlocks the chat. The request is not withdrawn: it stays in
+the Manager queue, and the chat shows its ID and workspace. The chat no longer runs
+that request after approval; load its ID in the workspace to run it (approved SMTP
+email is still sent by the approval itself). Use **Complete simulation** for a restored
 approved or allowed request that the chat has not tried to execute. The
 conversation text is page-local. **Open saved request** goes to the existing
 domain view with the record, receipt, and audit trail. The waiting poll stops
@@ -1419,13 +1424,20 @@ The current machine uses a named local Prisma development database (agentshield)
 because Docker/psql are unavailable. Start it with the installed Prisma development
 server tooling before running Express. Its pooled URL needs pgbouncer=true. The
 older CLI's dynamically downloaded dev command may need registry access; that is
-a development-environment limitation, not an app dependency. For verification we
-used already cached tooling, without adding it to backend/package.json.
+a development-environment limitation, not an app dependency. Early verification
+used cached tooling. Since 2026-12-31 `@prisma/dev` is a pinned backend development
+dependency, so a fresh install has it.
 
-For this Windows demo machine, `npm run dev` at the project root is the recommended
-development and presentation command. `npm run demo:dev` is retained as an alias.
-scripts/demo-supervisor.js checks ports
-51214, 3000 and 5173 every five seconds, starts a stopped service in that order,
+The easiest way to run the project on any computer is `npm run preview:local`
+(see README Quick start). It needs no PostgreSQL and no `backend/.env`.
+
+`npm run dev` at the project root runs against the database in `backend/.env`.
+`scripts/database-target.js` reads `DATABASE_URL` and makes one decision: local port
+51214 means the bundled development database, which the monitor may start; anything
+else is your own PostgreSQL, which it only waits for. A missing or invalid
+`DATABASE_URL` stops startup with an explanation and never prints the value. `npm run demo:dev` is retained as an alias.
+scripts/demo-supervisor.js checks the
+database port, 3000 and 5173 every five seconds, starts a stopped service in that order,
 and limits each service to five starts per minute. Every 30 seconds it runs
 backend/scripts/check-local-database.js in a short-lived process with a five-second
 timeout. This makes a listening but unresponsive database visible. If the monitor
@@ -1441,7 +1453,7 @@ needs operator attention. No SMTP message or file action is triggered by the mon
 
 Alternatively, run `npm run db:local` inside backend in a separate terminal and
 keep it open for the presentation. scripts/start-local-database.js
-loads @prisma/dev from a local installation or an existing Windows npm cache;
+loads @prisma/dev, a pinned backend development dependency, or an existing Windows npm cache;
 When require.resolve finds a CommonJS entry, the launcher prefers the adjacent
 ESM build if present, matching the runtime used in the verified local recovery.
 it does not download packages or change the application's Prisma version. If
@@ -1569,6 +1581,17 @@ database suites cannot delete each other's fixtures. CLI checks release the pare
 Prisma connection before launching separate registration processes.
 
 ## 12. Verification record
+
+2026-12-31 local startup and Agent Chat lock (on Linux with Node.js 22; not yet run on a Mac):
+
+- `npm run preview:local` reached `ALL SERVICES READY` with no PostgreSQL database
+  configured and no `backend/.env`.
+- `npm run dev` was started with a running PostgreSQL, an unreachable one, the bundled
+  database on 51214, and no `DATABASE_URL`. Each gave the expected result.
+- In a browser: left a pending refund with **New task**, ran a second refund, then
+  approved the first as Manager and executed it from Refunds. Waiting in the chat
+  for approval still completed the refund automatically.
+- Backend Vitest: 267 passed, 2 skipped. Node test runner: 23 passed. Build succeeded.
 
 2026-12-20 approval and sandbox integrity fixes:
 
@@ -2502,6 +2525,15 @@ three simulators, stack, MVP boundaries, deterministic-policy requirement, and
 architecture. Later approved architecture decisions must be recorded separately.
 
 ## 18. Implementation history
+
+### 2026-12-31 — Fixed local startup and the locked Agent Chat
+
+- Added `@prisma/dev` 0.27.1 as a backend development dependency. Both local
+  database launchers needed it, but it was never installed, so `npm run dev` and
+  `npm run preview:local` failed on a fresh copy.
+- `npm run dev` now follows `DATABASE_URL` instead of always expecting port 51214.
+- Agent Chat offers **New task** while a request waits for approval. Before, the
+  chat stayed locked until a Manager decided, even after a refresh.
 
 ### 2026-12-24 — Paused automatic Vercel deploys from main
 
