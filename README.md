@@ -93,11 +93,17 @@ that can create receipts, send SMTP email, or touch sandbox files.
 - Optional real SMTP with TLS and no automatic resend.
 - Real contained file operations with path, symlink, size, preview, and digest controls.
 - Full-stack local supervisor for database, API, and Vite.
+- Local MCP server that lets a real AI app (such as Claude Desktop) use sandbox
+  files through this same approval flow. See
+  [Connect Claude Desktop](docs/MCP_AGENT_SETUP.md).
 
 ### Honest boundaries
 
-- AgentShield does not globally intercept Codex, Claude, Gemini, MCP, browser,
-  or operating-system actions.
+- AgentShield does not globally intercept Codex, Claude, Gemini, browser, or
+  operating-system actions. Through MCP it guards only its own five file tools; an
+  AI app that also has a terminal or other file tools can bypass it.
+- The MCP server signs in with the User's password, so `Claude-MCP` is a label in
+  the audit, not proof of which program made the call.
 - Agent IDs are registered identifiers under a human session, not independent credentials.
 - Refunds are simulated. No payment provider or real money is used.
 - SMTP acceptance is not proof of inbox delivery; bounce/read tracking is absent.
@@ -712,6 +718,7 @@ for User/Manager because normal tabs share cookies.
 | `npm run frontend:dev` | Vite only |
 | `npm run build` | Production frontend bundle |
 | `npm run preview` | Preview built frontend |
+| `npm run mcp:start` | MCP server; normally started by the AI app, not by hand |
 
 ### Backend
 
@@ -755,6 +762,7 @@ The suite refuses database work without the marker.
 | `sandbox.test.js` | Preview/hash/replay/failure |
 | `sandboxFileTool.test.js` | Direct contained file behavior |
 | `reliability.test.js` | Failure paths |
+| `mcp.test.js` | MCP file tools against the real API, policy and database |
 
 Policy tests without DB:
 
@@ -914,6 +922,9 @@ AgentShield/
 |   |-- components/              Auth/forms/settings/review/receipts
 |   `-- services/                API helpers
 |-- scripts/demo-supervisor.js   Full-stack monitor
+|-- mcp/
+|   |-- server.js                MCP tools offered to an AI app over stdin/stdout
+|   `-- file-tools.js            Turns tool calls into AgentShield API calls
 |-- backend/
 |   |-- src/
 |   |   |-- app.js               Express app/error mapping
@@ -931,6 +942,7 @@ AgentShield/
 |   `-- demo-workspace/          Ignored contained files
 |-- docs/
 |   |-- IMPLEMENTATION_GUIDE.md  Living technical record
+|   |-- MCP_AGENT_SETUP.md       Connect Claude Desktop on a Mac
 |   `-- PRESENTATION_WALKTHROUGH.md
 |-- output/                      Generated reports/artifacts
 `-- README.md                    This handbook

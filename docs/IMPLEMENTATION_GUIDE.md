@@ -38,9 +38,11 @@ Refund submission now checks that the registered agent is active and owned by
 the logged-in caller and has REFUND permission. Execution repeats those checks
 against the original request owner. Audit search and optional ambiguous-risk
 classification remain planned.
-It does not intercept existing Codex/Claude/Gemini apps or OS calls. MCP,
-production payments, unrestricted files, and production-scale hardening remain
-outside this classroom MVP.
+A local MCP server (`mcp/server.js`) lets a real AI app such as Claude Desktop
+read, create, change and delete sandbox files through this same flow. It guards
+only its own tools: it does not intercept other actions of Codex/Claude/Gemini
+apps or OS calls. Production payments, unrestricted files, and production-scale
+hardening remain outside this classroom MVP.
 
 ## 2. Current stack
 
@@ -57,6 +59,7 @@ outside this classroom MVP.
 - REST polling every four seconds: implemented for the selected request and the
   Manager/Admin pending-request queue.
 - Nodemailer 10.1.7: optional authenticated SMTP delivery with verified TLS.
+- `@modelcontextprotocol/server` 2.6 (MCP TypeScript SDK): local tool server for AI apps.
 - Vercel Vite hosting plus one Node.js Function: public classroom deployment;
   Neon PostgreSQL supplies the hosted database through `DATABASE_URL`.
 - Docker Compose and optional AI provider: planned.
@@ -71,6 +74,10 @@ replace critical identity, permission, amount, or execution-integrity rules.
 
 ```text
 scripts/demo-supervisor.js      Local demo service monitor; starts stopped DB/API/Vite processes
+mcp/server.js                   MCP server: names, inputs and descriptions of the five AI tools
+mcp/file-tools.js               Turns each tool call into submit/get/execute API calls
+mcp/*.test.js                   Session, unknown-result and real server-process tests
+docs/MCP_AGENT_SETUP.md         Mac steps for connecting Claude Desktop
 api/index.js                    Vercel entry point; exports the existing Express app
 vercel.json                    Installs both packages, generates Prisma, includes policies, routes UI/API
 src/
@@ -110,6 +117,7 @@ backend/
   test/sandbox.test.js            Sandbox API, permissions, approval, tamper and replay tests
   test/sandboxFileTool.test.js    Direct real-file create/read/delete and path denial tests
   test/reliability.test.js        Mocked database outage response without a database
+  test/mcp.test.js                MCP file tools against the real API, policy and database
   scripts/check-local-database.js Read-only query used by the local demo monitor
   policies/sandbox.rego           Workspace boundaries and delete-approval policy
   policies/sandbox.wasm           Compiled sandbox policy with checked manifest
@@ -758,6 +766,41 @@ audit status here; the action itself remains AUTHORIZED or APPROVED after rollba
 For connection failures with an uncertain commit outcome, retrieve the saved status before retrying; a committed receipt will be rejected as replay. A future external tool needs its own idempotency and recovery design; a database
 transaction cannot roll back an external payment. SMTP now uses the separate durable
 reservation/dispatch flow described in section 4 instead of simulator rollback.
+
+### Real AI agent through MCP
+
+MCP (Model Context Protocol) is a standard way for an AI app to discover and call
+tools. The AI app starts `mcp/server.js` as a local process and exchanges messages
+over stdin/stdout. The server offers `read_file`, `create_file`, `change_file`,
+`delete_file` and `request_status`. It has no approve tool.
+
+```text
+AI calls a tool -> file-tools.js submits it to POST /api/actions
+  BLOCKED          -> tell the AI; nothing runs
+  AUTHORIZED       -> execute immediately
+  PENDING_APPROVAL -> return the request ID and stop; the Manager reviews it
+AI repeats the same call plus request_id -> execute with the inputs of THIS call
+  backend compares them with the approval snapshot -> run once, or refuse and audit
+```
+
+Important decisions:
+
+- **The live inputs are sent, not a copy of the saved request.** The scripted agent
+  resends the saved payload, so its comparison always matches. Here the AI must
+  repeat the call, so changing one character gives `EXECUTION_MISMATCH`.
+- **The tool returns immediately while waiting**, instead of holding the AI's call
+  open until a Manager is available.
+- **No security decision is made in the MCP server.** It has no filesystem,
+  database or policy code. The backend remains the only authority.
+- **Sessions:** the server logs in on the first tool call and refuses a Manager or
+  Admin account. If the 30-minute session has ended (`AUTH_REQUIRED`), it logs in
+  again and repeats the call once. That is safe because the API refused the call
+  before doing anything.
+- **Lost or unclear execution responses are never repeated**, because the file
+  operation may have run. The AI is told to use `request_status`.
+- **Identity:** the agent ID comes from the server's settings, so the AI cannot
+  choose another one. It is still only a label under the User's login. Independent
+  agent credentials remain planned.
 
 ## 9. REST API contract
 
@@ -1568,8 +1611,27 @@ agents before users. Vitest runs files sequentially (fileParallelism=false) so t
 database suites cannot delete each other's fixtures. CLI checks release the parent
 Prisma connection before launching separate registration processes.
 
+### Connect Claude Desktop
+
+Follow [MCP_AGENT_SETUP.md](MCP_AGENT_SETUP.md). Tests for this part:
+
+```bash
+node --test mcp/*.test.js            # no database needed
+cd backend && npx vitest run test/mcp.test.js   # isolated test database
+```
+
 ## 12. Verification record
 
+2026-12-31 MCP agent:
+
+- Full backend Vitest suite passed on disposable local PostgreSQL 16 databases:
+  274 passed, 2 skipped, including 7 new MCP tests. All 31 Node test runner tests
+  (12 new) and the frontend build passed.
+- The commands in MCP_AGENT_SETUP.md were run on Linux, apart from the Homebrew
+  steps. The official MCP client then drove the running backend and Vite: create,
+  protected-path block, pending delete, approval, refused different file, delete,
+  refused replay.
+- Not yet verified: a run from Claude Desktop itself, and the setup on a Mac.
 2026-12-20 approval and sandbox integrity fixes:
 
 - Full backend Vitest suite passed on a disposable local PostgreSQL 16 database
@@ -2502,6 +2564,17 @@ three simulators, stack, MVP boundaries, deterministic-policy requirement, and
 architecture. Later approved architecture decisions must be recorded separately.
 
 ## 18. Implementation history
+
+### 2026-12-31 — Connected a real AI agent through MCP
+
+- Added `mcp/server.js` and `mcp/file-tools.js`: five sandbox file tools for an AI
+  app, all going through the existing submit, review and execute API. No backend,
+  database or dashboard code changed.
+- After approval the AI repeats its call with the request ID, so the backend
+  compares the live call with the approved snapshot.
+- Added Mac setup steps that use ordinary PostgreSQL, because the local database
+  launcher depends on Prisma tooling that is not in the project dependencies.
+- CI now also runs `mcp/*.test.js`.
 
 ### 2026-12-24 — Paused automatic Vercel deploys from main
 
